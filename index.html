@@ -84,7 +84,7 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
     <button id="skip"></button>
   </div>
   <p id="hint" hidden>Want a silent notification when time is up? <button id="enable" class="link">Turn on</button></p>
-  <footer><span id="count"></span><button id="open" class="link">Settings</button></footer>
+  <footer><span id="count"></span><span><button id="install" class="link" hidden>Install app</button><button id="open" class="link">Settings</button></span></footer>
 </main>
 
 <dialog id="settings" aria-labelledby="st">
@@ -98,6 +98,14 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
     <label id="notifyRow"><span>Silent notification<small id="notifyInfo"></small></span> <input type="checkbox" name="notify"></label>
     <label id="awakeRow"><span>Keep screen on<small>While the timer runs. Useful on a phone.</small></span> <input type="checkbox" name="awake"></label>
     <div class="row"><button id="save" class="primary">Done</button></div>
+  </form>
+</dialog>
+
+<dialog id="how" aria-labelledby="ht">
+  <form method="dialog">
+    <h2 id="ht">Install app</h2>
+    <p id="steps"></p>
+    <div class="row"><button class="primary">Done</button></div>
   </form>
 </dialog>
 
@@ -259,7 +267,7 @@ $('task').value = s.task;
 $('task').oninput = e => { s.task = e.target.value; save(); };
 $('task').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 document.onkeydown = e => {
-  if (e.code === 'Space' && !e.repeat && !$('settings').open && !e.target.closest('input, button')) { e.preventDefault(); toggle(); }
+  if (e.code === 'Space' && !e.repeat && !document.querySelector('dialog[open]') && !e.target.closest('input, button')) { e.preventDefault(); toggle(); }
 };
 
 function notifyInfo() {
@@ -287,6 +295,22 @@ for (const k of ['work', 'short', 'long', 'every']) form[k].onchange = () => {
   // A period in progress keeps its length; one that has not started follows the new setting.
   if (k === s.phase && (s.status === 'idle' || s.status === 'ended')) prepare(s.phase, s.status);
   save(); render();
+};
+
+// Install: Chrome and Edge offer a prompt we can open; Safari only has a menu item, so explain it.
+let installPrompt;
+const web = location.protocol.startsWith('http');
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const macSafari = !ios && /Macintosh.*Version\/.*Safari/.test(navigator.userAgent);
+$('install').hidden = !web || installed || !(ios || macSafari);
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; $('install').hidden = installed; });
+addEventListener('appinstalled', () => { installPrompt = null; $('install').hidden = true; });
+$('install').onclick = async () => {
+  if (installPrompt) { const e = installPrompt; installPrompt = null; $('install').hidden = true; await e.prompt(); return; }
+  $('steps').textContent = ios ? 'Tap the Share button in your browser, then choose "Add to Home Screen".'
+    : 'In the Safari menu bar, choose File, then "Add to Dock".';
+  $('how').showModal();
 };
 
 addEventListener('storage', e => {

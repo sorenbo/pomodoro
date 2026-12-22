@@ -1,7 +1,6 @@
 {
   "name": "Pomodoro",
   "short_name": "Pomodoro",
-  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
