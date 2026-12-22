@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pomodoro</title>
+<meta name="theme-color" content="#f3f4f2">
+<meta name="apple-mobile-web-app-title" content="Pomodoro">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f3f4f2; --panel: #fff; --fg: #1d2320; --soft: #5b645f; --line: #cdd2ce;
+  --work: #c7361e; --short: #1f7a4d; --long: #1f5f99; --on-accent: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #181c1a; --panel: #232926; --fg: #eef1ee; --soft: #a3ada7; --line: #414a45;
+    --work: #ff8064; --short: #62cc94; --long: #7ab8f0; --on-accent: #181c1a; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { --accent: var(--work); background: var(--bg); color: var(--fg);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; transition: background-color .6s; }
+body[data-phase=short] { --accent: var(--short); }
+body[data-phase=long] { --accent: var(--long); }
+/* Time is up: the whole window takes the colour of the period that comes next. */
+body.ended { --flood: #c7361e; --bg: var(--flood); --fg: #fff; --soft: #fff; --line: rgb(255 255 255 / .45);
+  --accent: #fff; --on-accent: var(--flood); }
+body.ended[data-phase=short] { --flood: #1f7a4d; }
+body.ended[data-phase=long] { --flood: #1f5f99; }
+main { min-height: 100%; max-width: 420px; margin: auto; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 14px; text-align: center;
+  padding: max(16px, env(safe-area-inset-top)) 20px max(16px, env(safe-area-inset-bottom)); }
+#task { width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none;
+  color: var(--fg); font: inherit; font-size: 18px; text-align: center; padding: 8px 4px; }
+#task::placeholder { color: var(--soft); opacity: 1; }
+.dial { position: relative; width: min(76vw, 46vh, 300px); min-width: 170px; aspect-ratio: 1; container-type: inline-size; }
+.dial svg { width: 100%; height: 100%; display: block; }
+.dial line { stroke: var(--line); stroke-width: 2.4; stroke-linecap: round; }
+.dial line.on { stroke: var(--accent); }
+.face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#phase { color: var(--accent); font-weight: 600; font-size: max(13px, 6cqw); }
+#time { font-size: 25cqw; font-weight: 300; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+#time.hours { font-size: 20cqw; }
+#message { margin: 0; min-height: 1.4em; color: var(--soft); }
+body.ended #message { font-size: 20px; font-weight: 600; }
+.row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+button { font: inherit; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid var(--line);
+  background: none; color: var(--fg); cursor: pointer; touch-action: manipulation; }
+button.primary { min-width: 130px; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+button:hover { border-color: var(--fg); }
+button.link { border: 0; padding: 0 6px; text-decoration: underline; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+footer { width: 100%; display: flex; align-items: center; justify-content: space-between; color: var(--soft); }
+#hint { margin: 0; font-size: 14px; color: var(--soft); }
+dialog { width: min(380px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); color: var(--fg); padding: 20px; }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+dialog h2 { margin: 0 0 8px; font-size: 20px; }
+dialog label { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 48px; border-bottom: 1px solid var(--line); }
+dialog small { display: block; color: var(--soft); }
+dialog input[type=number] { width: 80px; height: 36px; font: inherit; text-align: right; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+dialog input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+dialog .row { justify-content: flex-end; margin-top: 16px; }
+@media (max-height: 520px) { main { gap: 8px; padding-block: 8px; } #task { padding: 4px; } }
+@media (prefers-reduced-motion: reduce) { body { transition: none; } }
+</style>
+</head>
+<body data-phase="work">
+<main>
+  <input id="task" maxlength="120" autocomplete="off" aria-label="Current task" placeholder="What are you working on?">
+  <div class="dial">
+    <svg viewBox="0 0 200 200" aria-hidden="true"></svg>
+    <div class="face"><div id="phase"></div><div id="time" role="timer"></div></div>
+  </div>
+  <p id="message" role="status"></p>
+  <div class="row">
+    <button id="main" class="primary"></button>
+    <button id="reset">Reset</button>
+    <button id="skip"></button>
+  </div>
+  <p id="hint" hidden>Want a silent notification when time is up? <button id="enable" class="link">Turn on</button></p>
+  <footer><span id="count"></span><button id="open" class="link">Settings</button></footer>
+</main>
+
+<dialog id="settings" aria-labelledby="st">
+  <form method="dialog">
+    <h2 id="st">Settings</h2>
+    <label>Work (minutes) <input type="number" inputmode="numeric" name="work" min="1" max="180" required></label>
+    <label>Break (minutes) <input type="number" inputmode="numeric" name="short" min="1" max="180" required></label>
+    <label>Long break (minutes) <input type="number" inputmode="numeric" name="long" min="1" max="180" required></label>
+    <label>Work sessions before long break <input type="number" inputmode="numeric" name="every" min="2" max="12" required></label>
+    <label><span>Ding when time is up</span> <input type="checkbox" name="ding"></label>
+    <label id="notifyRow"><span>Silent notification<small id="notifyInfo"></small></span> <input type="checkbox" name="notify"></label>
+    <label id="awakeRow"><span>Keep screen on<small>While the timer runs. Useful on a phone.</small></span> <input type="checkbox" name="awake"></label>
+    <div class="row"><button id="save" class="primary">Done</button></div>
+  </form>
+</dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const KEY = 'pomodoro-v1';
+const NAMES = { work: 'Work', short: 'Break', long: 'Long break' };
+const form = document.querySelector('#settings form');
+const today = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+// status: idle | running | paused | ended (ended = waiting for a click to start `phase`)
+const defaults = () => ({ phase: 'work', status: 'idle', left: 25 * 60000, total: 25 * 60000, endAt: 0,
+  cycle: 0, day: today(), count: 0, task: '',
+  set: { work: 25, short: 5, long: 15, every: 4, ding: false, notify: false, awake: false } });
+
+function load() {
+  const d = defaults();
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY)) || {};
+    return { ...d, ...s, set: { ...d.set, ...s.set } };
+  } catch { return d; }
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} }
+let s = load();
+
+function prepare(phase, status) {
+  s.phase = phase; s.status = status;
+  s.left = s.total = s.set[phase] * 60000;
+}
+function rollDay() {
+  if (s.day !== today()) { s.day = today(); s.count = 0; if (s.status !== 'running') s.cycle = 0; }
+}
+function next() {
+  if (s.phase !== 'work') return 'work';
+  return s.cycle >= s.set.every ? 'long' : 'short';
+}
+function start() {
+  s.status = 'running'; s.endAt = Date.now() + s.left;
+  closeNote(); audio(); save(); wake(); render();
+}
+function pause() {
+  s.left = Math.max(0, s.endAt - Date.now()); s.status = 'paused';
+  save(); wake(); render();
+}
+function finish() {
+  // Another open window may already have finished this period.
+  const stored = load();
+  if (stored.endAt !== s.endAt || stored.status !== 'running') { s = stored; wake(); render(); return; }
+  const at = s.endAt;
+  if (s.phase === 'work') {
+    s.cycle++;
+    if (s.day !== today(at)) { s.day = today(at); s.count = 0; }
+    s.count++;
+  } else if (s.phase === 'long') s.cycle = 0;
+  prepare(next(), 'ended');
+  rollDay(); save(); wake(); render();
+  if (Date.now() - at < 60000) { if (s.set.ding) ding(); if (s.set.notify) note(); }
+}
+function skip() {
+  if (s.phase === 'long') s.cycle = 0;
+  prepare(next(), 'idle'); closeNote(); save(); wake(); render();
+}
+function tick() {
+  if (s.status === 'running') { if (Date.now() >= s.endAt) return finish(); render(); }
+  else if (s.day !== today()) { rollDay(); save(); render(); }
+}
+
+const endText = () => s.phase === 'work' ? 'Break is over. Ready to work?'
+  : s.phase === 'long' ? 'Well done. Time for a long break.' : 'Work session done. Time for a break.';
+let ticks = [];
+function drawDial(n) {
+  const svg = document.querySelector('.dial svg');
+  svg.replaceChildren(); ticks = [];
+  for (let i = 0; i < n; i++) {
+    const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    for (const [k, v] of Object.entries({ x1: 100, x2: 100, y1: 4, y2: 17, transform: `rotate(${i * 360 / n} 100 100)` })) l.setAttribute(k, v);
+    svg.append(l); ticks.push(l);
+  }
+}
+const put = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+function render() {
+  const left = s.status === 'running' ? Math.max(0, s.endAt - Date.now()) : s.left;
+  const sec = Math.ceil(left / 1000), h = Math.floor(sec / 3600), p = x => String(x).padStart(2, '0');
+  const time = (h ? h + ':' + p(Math.floor(sec / 60) % 60) : p(Math.floor(sec / 60))) + ':' + p(sec % 60);
+  const mins = s.total / 60000, ended = s.status === 'ended';
+  // One mark per minute, up to an hour.
+  const n = mins < 12 ? 60 : Math.min(60, Math.round(mins));
+  if (ticks.length !== n) drawDial(n);
+  const on = Math.ceil(left / s.total * n);
+  ticks.forEach((l, i) => l.classList.toggle('on', i < on));
+  document.body.dataset.phase = s.phase;
+  document.body.classList.toggle('ended', ended);
+  put($('phase'), NAMES[s.phase]); put($('time'), time);
+  $('time').classList.toggle('hours', h > 0);
+  put($('message'), ended ? endText() : s.status === 'paused' ? 'Paused' : '');
+  put($('main'), { idle: 'Start', running: 'Pause', paused: 'Resume' }[s.status] || 'Start ' + NAMES[s.phase].toLowerCase());
+  $('reset').hidden = s.status === 'idle' || ended;
+  $('skip').hidden = ended && s.phase === 'work';
+  put($('skip'), s.phase === 'work' ? 'Skip' : 'Skip break');
+  put($('count'), s.count === 1 ? '1 session today' : s.count + ' sessions today');
+  $('hint').hidden = ended || !('Notification' in window) || Notification.permission !== 'default';
+  document.title = ended ? '\u25CF ' + endText() : s.status === 'idle' ? 'Pomodoro' : time + ' ' + NAMES[s.phase];
+}
+
+// Sound: a short, soft bell made on the fly. Browsers only allow it after a click.
+let ctx;
+function audio() {
+  if (!s.set.ding) return;
+  try { ctx ||= new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state !== 'running') ctx.resume().catch(() => {}); } catch {}
+}
+function ding() {
+  audio(); if (!ctx) return;
+  const t = ctx.currentTime + .02;
+  for (const [f, v] of [[880, .16], [1760, .05]]) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + .9);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 1);
+  }
+}
+
+// System notification, always silent.
+let shown, swReg;
+async function note() {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const opt = { body: s.task ? 'Task: ' + s.task : 'Click to open the timer.', silent: true, tag: 'pomodoro', icon: 'icon-192.png' };
+  try {
+    if (swReg) await swReg.showNotification(endText(), opt);
+    else { shown = new Notification(endText(), opt); shown.onclick = () => { window.focus(); shown.close(); }; }
+  } catch {}
+}
+async function closeNote() {
+  shown?.close();
+  try { (await swReg?.getNotifications({ tag: 'pomodoro' }))?.forEach(n => n.close()); } catch {}
+}
+async function askNotify() {
+  let ok = false;
+  try { ok = await Notification.requestPermission() === 'granted'; } catch {}
+  s.set.notify = ok; save(); render(); return ok;
+}
+
+let lock, locking = false;
+async function wake() {
+  const want = () => s.set.awake && s.status === 'running' && !document.hidden;
+  if (!want()) { lock?.release().catch(() => {}); lock = null; return; }
+  if (locking || (lock && !lock.released) || !navigator.wakeLock) return;
+  locking = true;
+  try { lock = await navigator.wakeLock.request('screen'); } catch {}
+  locking = false;
+  if (!want()) { lock?.release().catch(() => {}); lock = null; }
+}
+
+const toggle = () => s.status === 'running' ? pause() : start();
+$('main').onclick = toggle;
+$('reset').onclick = () => { prepare(s.phase, 'idle'); save(); wake(); render(); };
+$('skip').onclick = skip;
+$('enable').onclick = askNotify;
+$('task').value = s.task;
+$('task').oninput = e => { s.task = e.target.value; save(); };
+$('task').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+document.onkeydown = e => {
+  if (e.code === 'Space' && !e.repeat && !$('settings').open && !e.target.closest('input, button')) { e.preventDefault(); toggle(); }
+};
+
+function notifyInfo() {
+  const p = 'Notification' in window ? Notification.permission : 'denied';
+  form.notify.checked = s.set.notify && p === 'granted';
+  form.notify.disabled = p === 'denied';
+  $('notifyInfo').textContent = !('Notification' in window) ? 'On iPhone, add the app to the Home Screen first.'
+    : p === 'denied' ? 'Blocked in your browser settings.' : 'Shown even when the window is hidden.';
+}
+$('awakeRow').hidden = !('wakeLock' in navigator);
+$('open').onclick = () => {
+  for (const k of ['work', 'short', 'long', 'every']) form[k].value = s.set[k];
+  form.ding.checked = s.set.ding; form.awake.checked = s.set.awake;
+  notifyInfo(); $('settings').showModal();
+};
+form.ding.onchange = () => { s.set.ding = form.ding.checked; save(); if (s.set.ding) ding(); };
+form.awake.onchange = () => { s.set.awake = form.awake.checked; save(); wake(); };
+form.notify.onchange = async () => {
+  if (form.notify.checked) await askNotify(); else { s.set.notify = false; save(); }
+  notifyInfo();
+};
+for (const k of ['work', 'short', 'long', 'every']) form[k].onchange = () => {
+  if (!form[k].validity.valid || !Number.isInteger(+form[k].value)) return;
+  s.set[k] = +form[k].value;
+  // A period in progress keeps its length; one that has not started follows the new setting.
+  if (k === s.phase && (s.status === 'idle' || s.status === 'ended')) prepare(s.phase, s.status);
+  save(); render();
+};
+
+addEventListener('storage', e => {
+  if (e.key !== KEY) return;
+  s = load(); if (document.activeElement !== $('task')) $('task').value = s.task;
+  wake(); render();
+});
+document.addEventListener('visibilitychange', () => { tick(); wake(); });
+
+rollDay(); render(); tick(); wake();
+// A worker keeps time when the window is in the background, where normal timers are slowed down.
+try {
+  const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 250)'], { type: 'text/javascript' })));
+  w.onmessage = tick; w.onerror = () => setInterval(tick, 250);
+} catch { setInterval(tick, 250); }
+if ('serviceWorker' in navigator && location.protocol.startsWith('http'))
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => { swReg = r; }).catch(() => {});
+</script>
+</body>
+</html>
